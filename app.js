@@ -949,6 +949,9 @@ const navTabs = Array.from(document.querySelectorAll(".nav-tab"));
 const drawer = document.querySelector("#muscleDrawer");
 const drawerContent = document.querySelector("#drawerContent");
 const toast = document.querySelector("#toast");
+const warmedImages = new Set();
+const warmedMedia = new Set();
+const muscleWarmTimers = new Map();
 
 init();
 
@@ -961,6 +964,7 @@ function init() {
   setupDietCalculator();
   routeFromHash();
   window.addEventListener("hashchange", routeFromHash);
+  scheduleIdle(() => warmInitialVisuals());
 }
 
 function setupMuscleMap() {
@@ -971,10 +975,22 @@ function setupMuscleMap() {
     zone.setAttribute("tabindex", "0");
     zone.setAttribute("aria-label", `查看${label}训练建议`);
 
-    zone.addEventListener("pointerenter", () => setHover(id, true));
-    zone.addEventListener("pointerleave", () => setHover(id, false));
-    zone.addEventListener("focus", () => setHover(id, true));
-    zone.addEventListener("blur", () => setHover(id, false));
+    zone.addEventListener("pointerenter", () => {
+      setHover(id, true);
+      scheduleMuscleWarm(id);
+    });
+    zone.addEventListener("pointerleave", () => {
+      setHover(id, false);
+      cancelScheduledMuscleWarm(id);
+    });
+    zone.addEventListener("focus", () => {
+      setHover(id, true);
+      scheduleMuscleWarm(id);
+    });
+    zone.addEventListener("blur", () => {
+      setHover(id, false);
+      cancelScheduledMuscleWarm(id);
+    });
     zone.addEventListener("click", () => openMuscle(id));
     zone.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
@@ -1024,6 +1040,7 @@ function setupDietCalculator() {
   const form = document.querySelector("#macroForm");
   const weightInput = document.querySelector("#bodyWeight");
   const goalSelect = document.querySelector("#goal");
+  goalSelect.addEventListener("focus", () => warmAllMealImages());
   form.addEventListener("input", renderMacroResult);
   form.addEventListener("change", (event) => {
     if (event.target === weightInput) {
@@ -1032,6 +1049,7 @@ function setupDietCalculator() {
     }
     if (event.target === goalSelect) {
       state.hasSelectedDietGoal = Boolean(goalSelect.value);
+      warmMealImages(goalSelect.value);
       renderMacroResult({ revealMealPlan: state.hasSelectedDietGoal });
       return;
     }
@@ -1083,12 +1101,17 @@ function showView(view, updateHash = true) {
   if (target !== "teaching") {
     closeDrawer(false);
   }
+  if (target === "diet") {
+    scheduleIdle(() => warmAllMealImages());
+  }
   if (updateHash) setHash(target);
 }
 
 function openMuscle(id, updateHash = true) {
   if (!muscleData[id]) return;
   showView("teaching", false);
+  cancelScheduledMuscleWarm(id);
+  warmMuscleAssets(id);
   setSelectedMuscle(id);
   renderDrawer(id);
   drawer.classList.add("is-open");
@@ -1285,10 +1308,17 @@ function renderMealPlans(activeGoal) {
 
 function renderMealItem(meal) {
   const sourceLink = commonsFilePage(meal.file);
+  const image = renderOptimizedImage(meal.image, meal.alt, {
+    className: "meal-plan-image",
+    fetchPriority: "high",
+    loading: "eager",
+    onError: "this.closest('.meal-item').classList.add('has-error')"
+  });
+
   return `
     <figure class="meal-item">
       <div class="meal-card-image">
-        <img src="${escapeHtml(meal.image)}" alt="${escapeHtml(meal.alt)}" loading="lazy" decoding="async" onerror="this.closest('.meal-item').classList.add('has-error')" />
+        ${image}
       </div>
       <figcaption>
         <span class="meal-time">${meal.time}</span>
@@ -1379,6 +1409,108 @@ function round(value) {
   return Math.round(value);
 }
 
+function scheduleIdle(callback) {
+  if ("requestIdleCallback" in window) {
+    window.requestIdleCallback(callback, { timeout: 1200 });
+    return;
+  }
+  window.setTimeout(callback, 120);
+}
+
+function imageWebpPath(path) {
+  return String(path).replace(/\.(jpe?g)$/i, ".webp");
+}
+
+function renderOptimizedImage(src, alt, options = {}) {
+  const {
+    className = "",
+    fetchPriority = "",
+    loading = "lazy",
+    onError = ""
+  } = options;
+  const webpSrc = imageWebpPath(src);
+  const classAttribute = className ? ` class="${escapeHtml(className)}"` : "";
+  const fetchPriorityAttribute = fetchPriority ? ` fetchpriority="${escapeHtml(fetchPriority)}"` : "";
+  const onErrorAttribute = onError ? ` onerror="${escapeHtml(onError)}"` : "";
+  const webpSource = webpSrc !== src
+    ? `<source srcset="${escapeHtml(webpSrc)}" type="image/webp" />`
+    : "";
+
+  return `
+    <picture>
+      ${webpSource}
+      <img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${classAttribute} loading="${escapeHtml(loading)}" decoding="async"${fetchPriorityAttribute}${onErrorAttribute} />
+    </picture>
+  `;
+}
+
+function getExercisePoster(type) {
+  const poster = visualSources.exercises?.[type]?.path;
+  return poster ? imageWebpPath(poster) : "";
+}
+
+function warmImage(src) {
+  if (!src) return;
+  const warmSrc = imageWebpPath(src);
+  if (warmedImages.has(warmSrc)) return;
+  warmedImages.add(warmSrc);
+  const image = new Image();
+  image.decoding = "async";
+  image.src = warmSrc;
+}
+
+function warmVideo(src) {
+  if (!src || warmedMedia.has(src)) return;
+  warmedMedia.add(src);
+  const link = document.createElement("link");
+  link.rel = "prefetch";
+  link.as = "video";
+  link.href = src;
+  document.head.appendChild(link);
+}
+
+function warmExerciseAssets(type, options = {}) {
+  const { includeVideos = false } = options;
+  warmImage(visualSources.exercises?.[type]?.path);
+  const motion = exerciseMotionAssets[type];
+  if (includeVideos && motion?.type === "video") {
+    warmVideo(motion.src);
+  }
+}
+
+function warmMuscleAssets(id, options = {}) {
+  const exercises = muscleData[id]?.exercises || [];
+  exercises.forEach((exercise) => warmExerciseAssets(exercise.visual, options));
+}
+
+function scheduleMuscleWarm(id) {
+  warmMuscleAssets(id);
+  window.clearTimeout(muscleWarmTimers.get(id));
+  muscleWarmTimers.set(id, window.setTimeout(() => {
+    warmMuscleAssets(id, { includeVideos: true });
+    muscleWarmTimers.delete(id);
+  }, 220));
+}
+
+function cancelScheduledMuscleWarm(id) {
+  window.clearTimeout(muscleWarmTimers.get(id));
+  muscleWarmTimers.delete(id);
+}
+
+function warmMealImages(goal) {
+  const plan = mealPlans[goal];
+  if (!plan) return;
+  plan.meals.forEach((meal) => warmImage(meal.image));
+}
+
+function warmAllMealImages() {
+  Object.keys(mealPlans).forEach((goal) => warmMealImages(goal));
+}
+
+function warmInitialVisuals() {
+  ["chest", "shoulders", "abs"].forEach((id) => warmMuscleAssets(id));
+}
+
 function showToast(message) {
   toast.textContent = message;
   toast.classList.add("is-visible");
@@ -1393,6 +1525,8 @@ function renderExerciseMotion(type, label) {
   if (!motion) return renderVisual("exercises", type, label);
 
   const alt = motion.alt || `${label}动态动作示范`;
+  const poster = getExercisePoster(type);
+  const posterAttribute = poster ? ` poster="${escapeHtml(poster)}"` : "";
   const credit = motion.credit || "Wikimedia Commons";
   const sourceFile = motion.file || motion.files?.[0];
   const sourceLink = motion.sourceUrl || (sourceFile ? commonsFilePage(sourceFile) : "");
@@ -1402,10 +1536,11 @@ function renderExerciseMotion(type, label) {
 
   if (motion.type === "video") {
     return `
-      <figure class="exercise-motion motion-video" data-motion-type="video" role="img" aria-label="${escapeHtml(alt)}">
-        <video autoplay muted loop playsinline preload="metadata" onloadedmetadata="this.currentTime = Math.min(0.35, this.duration || 0.35)">
+      <figure class="exercise-motion motion-video is-loading" data-motion-type="video" role="img" aria-label="${escapeHtml(alt)}">
+        <video autoplay muted loop playsinline preload="metadata"${posterAttribute} onloadeddata="this.closest('.exercise-motion').classList.add('is-loaded')" onloadedmetadata="this.currentTime = Math.min(0.35, this.duration || 0.35)" onerror="this.closest('.exercise-motion').classList.add('has-error')">
           <source src="${escapeHtml(motion.src)}" type="${escapeHtml(motion.mime || "video/mp4")}" />
         </video>
+        <span class="motion-loading" aria-hidden="true">加载中</span>
         <figcaption class="photo-credit"><span>${escapeHtml(credit)}</span>${sourceLabel}</figcaption>
       </figure>
     `;
@@ -1444,7 +1579,10 @@ function renderVisual(kind, type, label) {
   const sourceLink = source?.file ? commonsFilePage(source.file) : "";
   const primaryVisual = source?.path
     ? `
-      <img src="${escapeHtml(source.path)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" onerror="this.closest('.photo-visual').classList.add('has-error')" />
+      ${renderOptimizedImage(source.path, alt, {
+        className: `${kind}-photo-image`,
+        onError: "this.closest('.photo-visual').classList.add('has-error')"
+      })}
       <figcaption class="photo-credit">
         <span>${escapeHtml(credit)}</span>
         <a href="${escapeHtml(sourceLink)}" target="_blank" rel="noreferrer">来源</a>

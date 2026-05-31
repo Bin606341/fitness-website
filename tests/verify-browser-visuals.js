@@ -109,6 +109,7 @@ const muscleIds = [
         motion.videos.forEach((video) => {
           assert(video.source?.startsWith("assets/media/exercises/"), `Unexpected video path for ${muscleId}: ${video.source}`);
           assert(video.source.endsWith(".mp4") || video.source.endsWith(".webm"), `Expected mp4/webm video for ${muscleId}: ${video.source}`);
+          assert(video.poster?.endsWith(".webp"), `Expected a webp poster for ${muscleId}: ${video.poster}`);
           assert(video.readyState >= 1, `Video metadata failed to load for ${muscleId}: ${video.source}`);
           assert(video.videoWidth > 0 && video.videoHeight > 0, `Video has no dimensions for ${muscleId}: ${video.source}`);
         });
@@ -155,11 +156,14 @@ const muscleIds = [
           images.length === 4 &&
           images.every((image) =>
             image.getAttribute("src").startsWith("assets/images/meals/") &&
+            image.getAttribute("src").endsWith(".jpg") &&
             image.complete &&
             image.naturalWidth > 0 &&
             image.naturalHeight > 0
           );
       }, goal);
+      const mealWebpSources = await page.locator("#mealPlanGrid picture source[type=\"image/webp\"]").count();
+      assert(mealWebpSources === 4, `Expected 4 WebP sources for the active meal plan, found ${mealWebpSources}.`);
     }
     await page.screenshot({ path: path.join(root, "verification-diet-plans.png"), fullPage: true });
   } finally {

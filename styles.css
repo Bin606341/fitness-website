@@ -663,6 +663,13 @@ h3 {
   background: #e9f0f5;
 }
 
+.meal-card-image picture,
+.photo-visual picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .meal-card-image img {
   display: block;
   width: 100%;
@@ -920,6 +927,28 @@ h3 {
 
 .motion-video video {
   filter: saturate(1.02) contrast(1.02);
+}
+
+.motion-loading {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  padding: 4px 7px;
+  color: #fff;
+  background: rgba(23, 32, 47, 0.72);
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+  transition: opacity 0.18s ease, visibility 0.18s ease;
+}
+
+.motion-video.is-loaded .motion-loading,
+.motion-video.has-error .motion-loading {
+  visibility: hidden;
+  opacity: 0;
 }
 
 .motion-frame-stack {
