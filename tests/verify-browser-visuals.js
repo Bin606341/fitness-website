@@ -95,6 +95,7 @@ const muscleIds = [
           videos: [...motion.querySelectorAll("video")].map((video) => ({
             source: video.querySelector("source")?.getAttribute("src"),
             poster: video.getAttribute("poster"),
+            duration: video.duration,
             readyState: video.readyState,
             videoWidth: video.videoWidth,
             videoHeight: video.videoHeight
@@ -110,6 +111,8 @@ const muscleIds = [
           assert(video.source?.startsWith("assets/media/exercises/"), `Unexpected video path for ${muscleId}: ${video.source}`);
           assert(video.source.endsWith(".mp4") || video.source.endsWith(".webm"), `Expected mp4/webm video for ${muscleId}: ${video.source}`);
           assert(video.poster?.endsWith(".webp"), `Expected a webp poster for ${muscleId}: ${video.poster}`);
+          assert(video.duration >= 2, `Expected a useful action clip for ${muscleId}, got ${video.duration}s: ${video.source}`);
+          assert(video.duration <= 18, `Expected a concise action clip for ${muscleId}, got ${video.duration}s: ${video.source}`);
           assert(video.readyState >= 1, `Video metadata failed to load for ${muscleId}: ${video.source}`);
           assert(video.videoWidth > 0 && video.videoHeight > 0, `Video has no dimensions for ${muscleId}: ${video.source}`);
         });
